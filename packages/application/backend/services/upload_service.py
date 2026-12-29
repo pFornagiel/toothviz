@@ -112,7 +112,8 @@ class UploadService:
 
             job_repo = PipelineJobRepo(db)
             job = job_repo.get_by_study_id(session.study_id)
-            if session.kind in ("nifti_raw", "dicom_zip"):
+            is_scan = session.kind in ("nifti_raw", "dicom_zip")
+            if is_scan:
                 job.source_file_id = file_record.id
                 db.commit()
 
@@ -122,7 +123,9 @@ class UploadService:
                     job_id_dispatch = self._pipeline.dispatch(
                         file_record, pipelines, db2,
                     )
-            if job_id_dispatch is None:
+            # The job belongs to the scan. A mask is uploaded while the scan's pipeline
+            # may still be running, so it must leave the job's status alone.
+            if is_scan and job_id_dispatch is None:
                 job_repo.set_status(job.id, "ready")
 
             UploadSessionRepo(db).update_state(upload_id, "finalized")

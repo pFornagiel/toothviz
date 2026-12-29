@@ -125,3 +125,57 @@ async def test_retry_rejects_completed_job(db_session, session_factory, pipeline
     with session_factory() as db:
         with pytest.raises(ValidationError):
             pipeline_service.retry("s1", db)
+
+
+async def _retried_steps(db_session, session_factory, pipeline_service) -> list[str]:
+    with patch(
+        "backend.services.job_pipeline_service.asyncio.run_coroutine_threadsafe"
+    ) as schedule:
+        schedule.return_value = MagicMock()
+        with session_factory() as db:
+            pipeline_service.retry("s1", db)
+            return PipelineJobRepo(db).get("j1").steps
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stored_steps", [
+    ["dicom_to_nifti", "stub"],  # stored before downscale_volume existed
+    ["dicom_to_nifti", "downscale_volume", "stub"],
+])
+async def test_retry_rebuilds_the_preparation_steps(
+    db_session, session_factory, pipeline_service, stored_steps
+):
+    _setup(db_session)
+    db_session.get(FileRecord, "f1").kind = "dicom_zip"
+    db_session.get(PipelineJob, "j1").steps = stored_steps
+    db_session.commit()
+
+    steps = await _retried_steps(db_session, session_factory, pipeline_service)
+    assert steps == ["dicom_to_nifti", "downscale_volume", "stub"]
+
+
+@pytest.mark.asyncio
+async def test_retry_shows_the_upload_again_after_a_downscaled_copy_replaced_it(
+    db_session, session_factory, pipeline_service
+):
+    _setup(db_session)
+    db_session.get(FileRecord, "f1").viewer_purpose = None
+    db_session.commit()
+    db_session.add(
+        FileRecord(
+            id="smaller",
+            study_id="s1",
+            kind="nifti_derived",
+            display_name="downscaled.nii.gz",
+            blob_hash="c" * 64,
+            size=50,
+            viewer_purpose="viewer_volume",
+        )
+    )
+    db_session.commit()
+
+    await _retried_steps(db_session, session_factory, pipeline_service)
+
+    with session_factory() as db:
+        assert db.get(FileRecord, "f1").viewer_purpose == "viewer_volume"
+        assert db.get(FileRecord, "smaller").viewer_purpose is None

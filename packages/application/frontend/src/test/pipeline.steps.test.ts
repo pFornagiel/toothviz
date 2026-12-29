@@ -3,6 +3,7 @@ import {
   createLoadingSteps,
   createUploadPrefixSteps,
   expectedServerSteps,
+  isScanPrepared,
 } from "@/app/pipeline/steps";
 import type { UploadJob, UploadPayload } from "@/app/pipeline";
 import {
@@ -67,11 +68,21 @@ describe("createUploadPrefixSteps", () => {
 });
  
 describe("expectedServerSteps", () => {
-  it("returns only requested pipelines for NIfTI", () => {
-    expect(expectedServerSteps(makePayload())).toEqual([PipelineStepName.SegmentNifti]);
+  it("prepends downscale_volume to the requested pipelines for NIfTI", () => {
+    expect(expectedServerSteps(makePayload())).toEqual([
+      BackendStepName.DownscaleVolume,
+      PipelineStepName.SegmentNifti,
+    ]);
+  });
+
+  it("still downscales a NIfTI that is only viewed or shown with the user's own mask", () => {
+    const viewOnly = makePayload({ pipelines: [] });
+    const ownMask = makePayload({ uploads: [volumeJob(), maskJob()], pipelines: [] });
+    expect(expectedServerSteps(viewOnly)).toEqual([BackendStepName.DownscaleVolume]);
+    expect(expectedServerSteps(ownMask)).toEqual([BackendStepName.DownscaleVolume]);
   });
  
-  it("prepends dicom_to_nifti before pipelines for DICOM", () => {
+  it("prepends dicom_to_nifti and downscale_volume for DICOM", () => {
     expect(
       expectedServerSteps(
         makePayload({
@@ -79,13 +90,17 @@ describe("expectedServerSteps", () => {
           pipelines: [{ name: PipelineStepName.SegmentNifti }],
         }),
       ),
-    ).toEqual([BackendStepName.DicomToNifti, PipelineStepName.SegmentNifti]);
+    ).toEqual([
+      BackendStepName.DicomToNifti,
+      BackendStepName.DownscaleVolume,
+      PipelineStepName.SegmentNifti,
+    ]);
   });
  
-  it("returns only dicom_to_nifti when DICOM has no user pipelines", () => {
+  it("still converts and downscales when DICOM has no user pipelines", () => {
     expect(
       expectedServerSteps(makePayload({ uploads: [dicomJob()], pipelines: [] })),
-    ).toEqual([BackendStepName.DicomToNifti]);
+    ).toEqual([BackendStepName.DicomToNifti, BackendStepName.DownscaleVolume]);
   });
 });
  
@@ -95,6 +110,7 @@ describe("createLoadingSteps", () => {
     expect(steps).toEqual([
       ClientStepName.UploadVolume,
       ClientStepName.FinalizeUpload,
+      BackendStepName.DownscaleVolume,
       PipelineStepName.SegmentNifti,
     ]);
   });
@@ -105,6 +121,7 @@ describe("createLoadingSteps", () => {
       ClientStepName.UploadVolume,
       ClientStepName.UploadMask,
       ClientStepName.FinalizeUpload,
+      BackendStepName.DownscaleVolume,
       PipelineStepName.SegmentNifti,
     ]);
   });
@@ -118,6 +135,7 @@ describe("createLoadingSteps", () => {
     expect(steps).toEqual([
       ClientStepName.UploadVolume,
       ClientStepName.FinalizeUpload,
+      BackendStepName.DownscaleVolume,
       PipelineStepName.SegmentNifti,
       PipelineStepName.Stub,
     ]);
@@ -134,6 +152,7 @@ describe("createLoadingSteps", () => {
       ClientStepName.UploadVolume,
       ClientStepName.FinalizeUpload,
       BackendStepName.DicomToNifti,
+      BackendStepName.DownscaleVolume,
       PipelineStepName.SegmentNifti,
     ]);
   });
@@ -149,6 +168,19 @@ describe("createLoadingSteps", () => {
       ClientStepName.UploadVolume,
       ClientStepName.FinalizeUpload,
       BackendStepName.DicomToNifti,
+      BackendStepName.DownscaleVolume,
     ]);
+  });
+});
+
+describe("isScanPrepared", () => {
+  const steps = createLoadingSteps(makePayload()); // upload, finalize, downscale, segment
+
+  it("is false until the downscale step is complete", () => {
+    expect(isScanPrepared(steps, new Set([0, 1]))).toBe(false);
+  });
+
+  it("is true while later steps still run", () => {
+    expect(isScanPrepared(steps, new Set([0, 1, 2]))).toBe(true);
   });
 });

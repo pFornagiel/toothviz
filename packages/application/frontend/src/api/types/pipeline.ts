@@ -16,6 +16,7 @@ export enum ClientStepName {
 
 export enum BackendStepName {
   DicomToNifti = "dicom_to_nifti",
+  DownscaleVolume = "downscale_volume",
 }
 
 export enum PipelineStatus {

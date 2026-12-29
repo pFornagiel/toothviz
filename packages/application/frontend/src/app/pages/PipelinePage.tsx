@@ -5,6 +5,7 @@ import { PageLayout } from "../components/layout/page-layout";
 import { StudyLoadingScreen } from "./screens/StudyLoadingScreen";
 import { StudyErrorScreen } from "./screens/StudyErrorScreen";
 import { PipelineProvider, usePipeline, FromPage, type LocationState } from "../pipeline";
+import { isScanPrepared } from "../pipeline/steps";
 
 export async function pipelineLoader({ params }: LoaderFunctionArgs) {
   if (!params.studyId) {
@@ -104,7 +105,7 @@ function PipelineScreens() {
         currentStepIndex={currentStepIndex}
         progressFraction={progress ?? 0}
         statusLine={statusText}
-        previewAvailable={volumePreviewFileId != null}
+        previewAvailable={volumePreviewFileId != null && isScanPrepared(steps, completedSteps)}
         pipelineFinished={pipelineFinished}
         onPreviewRawScan={handlePreviewRawScan}
         onCancel={cancelPipeline}

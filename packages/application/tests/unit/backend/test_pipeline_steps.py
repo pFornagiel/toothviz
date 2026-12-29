@@ -13,6 +13,7 @@ from backend.workers.steps.base import (
 )
 from backend.workers.steps.progress_queue import _ProgressQueueResources
 from backend.workers.steps.dicom_to_nifti import DicomToNiftiStep
+from backend.workers.steps.downscale_volume import DownscaleVolumeStep
 from backend.workers.steps.segment_nifti import SegmentNiftiStep
 from backend.workers.ws_broadcaster import WSBroadcaster
 
@@ -61,12 +62,51 @@ async def test_dicom_to_nifti_step_result(tmp_path):
     step = DicomToNiftiStep()
     result = await step.run(ctx)
 
-    assert len(result.artifacts) == 1
-    assert result.artifacts[0].kind == "nifti_derived"
-    assert result.artifacts[0].purpose == "viewer_volume"
+    assert result.artifacts == []  # downscale_volume publishes the volume to view
     assert result.next_input_path.name == "converted.nii.gz"
     dicom_pool.run.assert_awaited()
     seg_pool.run.assert_not_called()
+
+
+def _downscale_ctx(tmp_path, input_path, returned_path):
+    ctx = _make_ctx(tmp_path, input_path)
+    ctx.worker_pools[WORKER_POOL_DICOM].run = AsyncMock(return_value=str(returned_path))
+    return ctx
+
+
+@pytest.mark.asyncio
+async def test_downscale_step_publishes_the_smaller_volume(tmp_path):
+    smaller = tmp_path / "work" / "downscale_output" / "downscaled.nii.gz"
+    ctx = _downscale_ctx(tmp_path, tmp_path / "upload.nii.gz", smaller)
+
+    result = await DownscaleVolumeStep().run(ctx)
+
+    assert result.next_input_path == smaller
+    assert [(a.path, a.kind, a.purpose) for a in result.artifacts] == [
+        (smaller, "nifti_derived", "viewer_volume")
+    ]
+
+
+@pytest.mark.asyncio
+async def test_downscale_step_publishes_a_converted_dicom_it_did_not_change(tmp_path):
+    converted = tmp_path / "work" / "dicom_output" / "converted.nii.gz"
+    ctx = _downscale_ctx(tmp_path, converted, converted)
+
+    result = await DownscaleVolumeStep().run(ctx)
+
+    assert result.next_input_path == converted
+    assert [(a.path, a.purpose) for a in result.artifacts] == [(converted, "viewer_volume")]
+
+
+@pytest.mark.asyncio
+async def test_downscale_step_does_not_store_an_unchanged_upload_again(tmp_path):
+    upload = tmp_path / "upload.nii.gz"
+    ctx = _downscale_ctx(tmp_path, upload, upload)
+
+    result = await DownscaleVolumeStep().run(ctx)
+
+    assert result.next_input_path == upload
+    assert result.artifacts == []
 
 
 @pytest.mark.asyncio

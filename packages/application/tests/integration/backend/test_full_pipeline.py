@@ -49,12 +49,24 @@ def test_nifti_upload_with_precomputed_mask(client, created_study):
     assert "viewer_overlay" in purposes
 
 
-def test_cas_dedup(client, created_study, integration_app):
+@pytest.mark.parametrize("scan_kind, filename", [("nifti_raw", "vol.nii"), ("dicom_zip", "vol.zip")])
+def test_mask_upload_leaves_the_running_scan_job_alone(client, created_study, scan_kind, filename):
+    """The mask arrives while the scan is processed; marking the job ready would end it early."""
     study_id = created_study["id"]
+    scan = _upload_file(client, study_id, kind=scan_kind, filename=filename, data=b"volume")
+    mask = _upload_file(client, study_id, kind="nifti_mask", filename="mask.nii", data=b"mask")
+
+    assert scan["job_id"] is not None
+    assert mask["job_id"] is None
+    assert client.get(f"/storage/studies/{study_id}").json()["status"] == "processing"
+
+
+def test_cas_dedup(client, created_study, integration_app):
+    other_study = client.post("/storage/studies", json={"name": "Other Study"}).json()
     data = b"identical_content"
 
-    r1 = _upload_file(client, study_id, kind="nifti_raw", filename="a.nii", data=data)
-    r2 = _upload_file(client, study_id, kind="nifti_raw", filename="b.nii", data=data)
+    r1 = _upload_file(client, created_study["id"], kind="nifti_raw", filename="a.nii", data=data)
+    r2 = _upload_file(client, other_study["id"], kind="nifti_raw", filename="b.nii", data=data)
 
     svc = integration_app.state.storage_service
     with integration_app.state.session_factory() as db:
