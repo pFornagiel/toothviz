@@ -67,7 +67,11 @@ async def lifespan(app: FastAPI):
     storage_service.sweep_orphans()
 
     # 5. Worker pools
-    dicom_worker_pool = WorkerPool(max_workers=1)
+    dicom_worker_pool = WorkerPool(
+        max_workers=1,
+        initializer=setup_logging,
+        initargs=("dicom_worker",),
+    )
     segmentation_worker_pool = WorkerPool(
         max_workers=1,
         initializer=_init_segmentation,

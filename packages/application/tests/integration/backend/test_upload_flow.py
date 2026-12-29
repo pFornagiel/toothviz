@@ -34,7 +34,7 @@ def test_begin_chunk_finalize_nifti(client, created_study):
     assert resp.status_code == 200
     data = resp.json()
     assert "file_id" in data
-    assert data["job_id"] is None
+    assert data["job_id"] is not None  # every scan goes through downscale_volume
 
 
 def test_upload_status_returns_chunks(client, created_study):

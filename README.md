@@ -20,7 +20,8 @@ Katarzyna Bęben, Łukasz Dragon, and Emil Żychowicz.
 
 The application allows the user load a NIfTI or DICOM volume for running the preprocessing pipeline, viewing
 the resulting volume and saving the results to a local archive. NIfTI files are supported natively, DICOM volumes
-get converted to NIfTI first. The user may choose to inspect the volume only,
+get converted to NIfTI first. Scans larger than about 80 million voxels (the largest scan in ToothFairy3)
+are downscaled before anything else, to voxels of at most 0.3 mm; the original upload stays stored. The user may choose to inspect the volume only,
 overlay an existing segmentation mask, or run the local segmentation model.
 
 Processing reports progress for each upload, conversion, and segmentation step. Once the

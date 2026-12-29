@@ -51,7 +51,7 @@ async def jps(session_factory, storage_engine, tmp_data_root):
 
 
 @pytest.mark.asyncio
-async def test_dispatch_dicom_zip_prepends_auto_step(db_session, jps):
+async def test_dispatch_dicom_zip_prepends_preparation_steps(db_session, jps):
     rec = _setup_db(db_session, kind="dicom_zip")
 
     with patch("backend.services.job_pipeline_service.asyncio.run_coroutine_threadsafe") as mock_rcf:
@@ -63,7 +63,7 @@ async def test_dispatch_dicom_zip_prepends_auto_step(db_session, jps):
 
     assert job_id is not None
     job = PipelineJobRepo(db_session).get(job_id)
-    assert "dicom_to_nifti" in job.steps
+    assert job.steps == ["dicom_to_nifti", "downscale_volume"]
 
 
 @pytest.mark.asyncio
@@ -83,7 +83,7 @@ async def test_dispatch_nifti_raw_with_segment(db_session, jps):
 
     assert job_id is not None
     job = PipelineJobRepo(db_session).get(job_id)
-    assert job.steps == ["segment_nifti"]
+    assert job.steps == ["downscale_volume", "segment_nifti"]
 
 
 @pytest.mark.asyncio
@@ -102,12 +102,22 @@ async def test_dispatch_dicom_with_segment(db_session, jps):
         )
 
     job = PipelineJobRepo(db_session).get(job_id)
-    assert job.steps == ["dicom_to_nifti", "segment_nifti"]
+    assert job.steps == ["dicom_to_nifti", "downscale_volume", "segment_nifti"]
 
 
 @pytest.mark.asyncio
-async def test_dispatch_no_steps_returns_none(db_session, jps):
+async def test_dispatch_view_only_nifti_is_still_downscaled(db_session, jps):
     rec = _setup_db(db_session, kind="nifti_raw")
+
+    with patch("backend.services.job_pipeline_service.asyncio.run_coroutine_threadsafe"):
+        job_id = jps.dispatch(rec, [], db_session)
+
+    assert PipelineJobRepo(db_session).get(job_id).steps == ["downscale_volume"]
+
+
+@pytest.mark.asyncio
+async def test_dispatch_mask_starts_no_pipeline(db_session, jps):
+    rec = _setup_db(db_session, kind="nifti_mask")
 
     job_id = jps.dispatch(rec, [], db_session)
     assert job_id is None

@@ -8,6 +8,7 @@ import type { UploadProgress } from "@/api/upload";
 const STEP_LABELS: Record<string, string> = {
   segment_nifti: "Segmenting volume",
   dicom_to_nifti: "Converting DICOM",
+  downscale_volume: "Adjusting scan resolution",
   stub: "Processing",
   passthrough: "Processing",
 };

@@ -13,17 +13,9 @@ from backend.dicom import (
     ConversionLimits,
     convert_to_nifti,
 )
+from backend.workers.subprocesses._progress import emit_progress
 
 OUTPUT_FILENAME = "converted.nii.gz"
-
-
-def _emit_progress(progress_queue, value: float) -> None:
-    if progress_queue is None:
-        return
-    try:
-        progress_queue.put(float(value))
-    except Exception:
-        pass
 
 
 def convert_dicom(
@@ -53,6 +45,6 @@ def convert_dicom(
             max_uncompressed_zip_bytes=max_uncompressed_zip_bytes,
             max_volume_bytes=max_volume_bytes,
         ),
-        progress=lambda v: _emit_progress(progress_queue, v),
+        progress=lambda v: emit_progress(progress_queue, v),
     )
     return str(result.path)

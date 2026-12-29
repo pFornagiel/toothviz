@@ -109,14 +109,17 @@ packages/application/backend/
     |-- steps/
     |   |-- base.py
     |   |-- dicom_to_nifti.py
+    |   |-- downscale_volume.py
     |   |-- dicom_anonymise.py
     |   |-- segment_nifti.py
     |   `-- configs/
     |       |-- dicom_to_nifti.py
+    |       |-- downscale_volume.py
     |       `-- segment_nifti.py
     `-- subprocesses/
         |-- _onnx_helpers.py
         |-- dicom_fn.py
+        |-- downscale_fn.py
         `-- segmentation_fn.py
 ```
 
@@ -473,10 +476,10 @@ The returned `concurrent.futures.Future` is stored in `_running` by `job_id`, wh
 
 | Phase | Behavior |
 |---|---|
-| Auto steps | If the uploaded file is `dicom_zip`, prepend `DicomToNiftiStep`. |
+| Preparation steps | If the uploaded file is `dicom_zip`, start with `DicomToNiftiStep`. Every scan (`dicom_zip` or `nifti_raw`) then gets `DownscaleVolumeStep`, which leaves small scans untouched. Retry rebuilds these from the file kind. |
 | User-requested steps | For each item in the finalize `pipelines` payload, look up a factory in `step_registry`. Currently the public schema allows `segment_nifti`. |
 
-If no steps are produced, dispatch returns `None` and the upload flow marks the job as `ready`.
+A mask (`nifti_mask`) starts no pipeline: dispatch returns `None`. It is stored as uploaded, never downscaled, and does not change the job's status, because the scan's pipeline may still be running. The viewer places it over a downscaled scan by its position in the patient, so the two grids may differ.
 
 ### `StepContext`
 
@@ -497,13 +500,21 @@ If no steps are produced, dispatch returns `None` and the upload flow marks the 
 
 | Step | File | Input | Output artifact |
 |---|---|---|---|
-| `DicomToNiftiStep` | `workers/steps/dicom_to_nifti.py` | DICOM ZIP or single `.dcm` path | `converted.nii.gz`, `kind="nifti_derived"`, `purpose="viewer_volume"` |
+| `DicomToNiftiStep` | `workers/steps/dicom_to_nifti.py` | DICOM ZIP or single `.dcm` path | None; passes the full-size `converted.nii.gz` to `DownscaleVolumeStep`. |
+| `DownscaleVolumeStep` | `workers/steps/downscale_volume.py` | NIfTI path | `downscaled.nii.gz` (or `converted.nii.gz` if it was small enough), `kind="nifti_derived"`, `purpose="viewer_volume"`. None for a NIfTI upload that was small enough: the upload already is the `viewer_volume`. |
 | `SegmentNiftiStep` | `workers/steps/segment_nifti.py` | NIfTI path | `segmentation_mask.nii.gz`, `kind="segmentation_mask"`, `purpose="viewer_overlay"` |
 | `AnonymiseDicomStep` | `workers/steps/dicom_anonymise.py` | ZIP, DICOM tree, or single `.dcm` | None by default (forwards anonymized path or bundle ZIP as `next_input_path` only). |
 
 `DicomToNiftiStep` uses `DicomToNiftiStepConfig` (ZIP member cap, max uncompressed ZIP bytes and max decoded volume bytes; defaults in `backend/dicom`). `SegmentNiftiStep` now directly uses a dictionary configuration, loading default JSON configuration if not provided in the request.
 
 `AnonymiseDicomStep` is implemented for pipeline composition but is **not** registered in `app.py`'s `step_registry` today, so it is not reachable from the public finalize `pipelines` payload until wired through configuration.
+
+`DownscaleVolumeStep` uses `DownscaleVolumeStepConfig`, whose two limits come from ToothFairy3 (532 scans, all with 0.3 mm voxels):
+
+- `max_voxels` (80 million): scans up to the size of the largest ToothFairy3 scan (512 x 512 x 298) are not changed.
+- `coarsest_voxel_mm` (0.3): larger scans are shrunk until they fit `max_voxels`, but voxels never get larger than this, because the models work at 0.3 mm. A scan with a large field of view can therefore stay above `max_voxels`: 860 x 860 x 760 at 0.2 mm becomes 573 x 573 x 507 at 0.3 mm.
+
+At its full size that scan did not render at all: WebGL reported errors and the canvas stayed empty (Chrome 159, Apple M5 Pro).
 
 `run_pipeline(...)` stores at most **one** `OutputArtifact` per viewer `purpose`. If a later step emits the same purpose as an earlier step, the orchestrator raises `ValueError` (duplicate purpose) instead of overwriting.
 
@@ -512,6 +523,7 @@ If no steps are produced, dispatch returns `None` and the upload flow marks the 
 | Function | File | Behavior |
 |---|---|---|
 | `convert_dicom(...)` | `workers/subprocesses/dicom_fn.py` | Runs `backend.dicom.convert_to_nifti` on a ZIP or single DICOM file (limits from step config) and writes `converted.nii.gz`. Reads ZIP members in place, selects the largest 3D grayscale series (skipping localizers, 2D views, colour screenshots), validates slice spacing (missing slices are an error), and reports progress while decoding. Raises `DicomConversionError` with a user-facing message (incomplete ZIP, truncated files, no 3D series, undecodable compression, size limits). |
+| `downscale_volume(...)` | `workers/subprocesses/downscale_fn.py` | Shrinks an oversized NIfTI by averaging: every new voxel is the mean of the old voxels it covers. Field of view, position and data type are kept. Returns the input path when the scan is small enough. |
 | `_init_segmentation(...)` | `workers/subprocesses/segmentation_fn.py` | Loads the ONNX model once per worker process using `execution_providers` from config. |
 | `run_segmentation(...)` | `workers/subprocesses/segmentation_fn.py` | Loads a NIfTI, requires a **3D** volume (with a squeeze for singleton 4D trailing dim), pads to a configurable multiple (default 16), runs ONNX inference, thresholds by configurable threshold (default `0.5`), unpads, and saves `segmentation_mask.nii.gz` with `uint8` storage dtype. |
 
@@ -524,7 +536,7 @@ Internal pipeline statuses include:
 | `created` | Study exists and has a job row, but no upload/pipeline has made it ready yet. |
 | `queued` | Steps have been prepared and scheduled. |
 | `running` | `run_pipeline(...)` is executing steps. |
-| `ready` | No pipeline was needed, but the study has a usable uploaded file. |
+| `ready` | The scan started no pipeline, but the study has a usable uploaded file. |
 | `completed` | Pipeline completed and derived artifacts were stored. |
 | `failed` | Pipeline raised an exception; `PipelineJob.error` stores the message. |
 | `cancelled` | Pipeline was cancelled. |
@@ -733,6 +745,7 @@ Backend unit tests cover:
 | Pipeline steps | Step result contracts and worker-pool delegation. |
 | Step configs | `DicomToNiftiStepConfig` parsing and validation. Config for segmentation step is raw dictionary logic. |
 | DICOM subprocess | `convert_dicom` / multi-NIfTI selection (see `test_dicom_fn.py`). |
+| Downscale subprocess | Size rule, averaging, position in patient space (see `test_downscale_fn.py`). |
 | Segmentation subprocess | `run_segmentation` shape and output handling (see `test_segmentation_fn.py`). |
 | WebSocket broadcaster | Registration, broadcast, cleanup of failed sockets. |
 
@@ -748,15 +761,15 @@ Integration tests exercise HTTP/API-level flows:
 
 ## 20. End-to-End Data Flows
 
-### A. Create study with raw NIfTI and no pipeline
+### A. Create study with raw NIfTI and no segmentation
 
 1. Frontend calls `POST /storage/studies`.
 2. Backend creates `Study` and singleton `PipelineJob(status="created")`.
 3. Frontend uploads the NIfTI as `nifti_raw`.
 4. Finalization stores the original in CAS.
 5. A `FileRecord` is created with `viewer_purpose="viewer_volume"`.
-6. No steps are dispatched if `pipelines=[]`.
-7. `PipelineJob.status` becomes `ready`.
+6. With `pipelines=[]`, only `downscale_volume` is dispatched. An oversized scan gets a smaller copy, which takes over `viewer_volume`.
+7. `PipelineJob.status` becomes `completed`. A mask uploaded meanwhile does not change it.
 8. Viewer lists `viewer_volume,viewer_overlay` and loads the volume.
 
 ### B. Create study with raw NIfTI and automated segmentation
@@ -765,22 +778,23 @@ Integration tests exercise HTTP/API-level flows:
 2. Base file is uploaded as `nifti_raw`.
 3. Finalization stores the raw NIfTI as active `viewer_volume`.
 4. `PipelineJob.source_file_id` points to that raw file.
-5. `JobPipelineService` dispatches `segment_nifti`.
+5. `JobPipelineService` dispatches `downscale_volume` and `segment_nifti`.
 6. `run_pipeline(...)` sets job status to `running`.
-7. `SegmentNiftiStep` runs ONNX segmentation in the **segmentation** worker pool.
-8. The produced mask is committed to CAS via `store_derived(...)`.
-9. A `FileRecord` is created with `kind="segmentation_mask"` and `viewer_purpose="viewer_overlay"`.
-10. Job status becomes `completed`, which maps to display status `ready`.
-11. Viewer reloads and displays both volume and overlay.
+7. If the scan is oversized, `DownscaleVolumeStep` stores a smaller copy, which takes over `viewer_volume`; the raw file is kept with no viewer purpose.
+8. `SegmentNiftiStep` runs ONNX segmentation in the **segmentation** worker pool.
+9. The produced mask is committed to CAS via `store_derived(...)`.
+10. A `FileRecord` is created with `kind="segmentation_mask"` and `viewer_purpose="viewer_overlay"`.
+11. Job status becomes `completed`, which maps to display status `ready`.
+12. Viewer reloads and displays both volume and overlay.
 
 ### C. Create study from DICOM ZIP
 
 1. Study is created.
 2. Base file is uploaded as `dicom_zip`.
 3. Finalization stores the ZIP in CAS with no viewer purpose.
-4. Dispatch prepends `DicomToNiftiStep`.
+4. Dispatch prepends `DicomToNiftiStep` and `DownscaleVolumeStep`.
 5. If automated segmentation is requested, `SegmentNiftiStep` runs after DICOM conversion.
-6. DICOM conversion emits a derived NIfTI with `viewer_purpose="viewer_volume"`.
+6. DICOM is converted to NIfTI, and `DownscaleVolumeStep` emits it (smaller, if it was oversized) with `viewer_purpose="viewer_volume"`.
 7. Segmentation emits a mask with `viewer_purpose="viewer_overlay"`.
 8. Derived artifacts are committed to CAS and linked into the study.
 9. Viewer loads the active volume and overlay records.

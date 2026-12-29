@@ -9,6 +9,7 @@ import { Progress } from "../../components/ui/progress";
 
 const DEFAULT_LABELS: Record<LoadingStepId, string> = {
   [BackendStepName.DicomToNifti]: "Converting DICOM to NIfTI",
+  [BackendStepName.DownscaleVolume]: "Adjusting scan resolution",
   [PipelineStepName.SegmentNifti]: "Running segmentation",
   [PipelineStepName.Stub]: "Stub (testing)",
   [PipelineStepName.Passthrough]: "Passthrough to viewer",

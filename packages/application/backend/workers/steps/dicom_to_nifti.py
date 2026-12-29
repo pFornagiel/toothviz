@@ -4,7 +4,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from backend.workers.steps.base import (
-    OutputArtifact,
     StepContext,
     StepResult,
     WORKER_POOL_DICOM,
@@ -43,13 +42,6 @@ class DicomToNiftiStep:
         )
         nifti_path = Path(nifti_path_str)
 
-        return StepResult(
-            next_input_path=nifti_path,
-            artifacts=[
-                OutputArtifact(
-                    path=nifti_path,
-                    kind="nifti_derived",
-                    purpose="viewer_volume",
-                ),
-            ],
-        )
+        # The full-size volume is not stored: downscale_volume, which always follows,
+        # publishes the one to view. The uploaded DICOM files stay stored.
+        return StepResult(next_input_path=nifti_path, artifacts=[])

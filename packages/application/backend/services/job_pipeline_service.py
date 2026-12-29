@@ -20,10 +20,30 @@ from backend.utils.status import (
 from backend.workers.pipeline_runner import run_pipeline
 from backend.workers.steps.base import PipelineStep, StepContext, StepFactory
 from backend.workers.steps.dicom_to_nifti import DicomToNiftiStep
+from backend.workers.steps.downscale_volume import DownscaleVolumeStep
 from backend.workers.worker_pool import WorkerPool
 from backend.workers.ws_broadcaster import WSBroadcaster
 
 logger = logging.getLogger(__name__)
+
+# Steps the service adds itself (see ``_with_preparation_steps``).
+_PREPARATION_STEP_NAMES = (DicomToNiftiStep.name, DownscaleVolumeStep.name)
+
+
+def _with_preparation_steps(
+    file_record: FileRecord,
+    requested_steps: list[PipelineStep],
+) -> list[PipelineStep]:
+    """Put the steps that every scan needs in front of the requested ones.
+
+    A mask gets none: it is stored exactly as the user made it.
+    """
+    preparation: list[PipelineStep] = []
+    if file_record.kind == "dicom_zip":
+        preparation.append(DicomToNiftiStep())
+    if file_record.kind in ("dicom_zip", "nifti_raw"):
+        preparation.append(DownscaleVolumeStep())
+    return preparation + requested_steps
 
 
 class JobPipelineService:
@@ -95,16 +115,12 @@ class JobPipelineService:
         which is itself invoked via FastAPI's sync-route thread-pool. Async
         work is handed off via ``run_coroutine_threadsafe`` (see class docstring).
         """
-        auto_steps: list[PipelineStep] = []
-        if file_record.kind == "dicom_zip":
-            auto_steps.append(DicomToNiftiStep())
-
-        user_steps: list[PipelineStep] = []
+        requested_steps: list[PipelineStep] = []
         for item in pipelines:
             factory = self._step_registry[item["name"]]
-            user_steps.append(factory(item.get("config", {})))
+            requested_steps.append(factory(item.get("config", {})))
 
-        steps = auto_steps + user_steps
+        steps = _with_preparation_steps(file_record, requested_steps)
         if not steps:
             return None
 
@@ -139,7 +155,7 @@ class JobPipelineService:
         file_record = FileRepo(db).get(job.source_file_id)
         # Clear prior *derived* viewer bindings so a fresh run can replace them.
         # Never clear the source upload itself — nifti_raw studies use that
-        # file as viewer_volume (preview + final volume alongside the mask).
+        # file as viewer_volume, unless it had to be downscaled.
         file_repo = FileRepo(db)
         file_repo.clear_viewer_purpose(
             study_id, "viewer_volume", exclude_file_id=job.source_file_id
@@ -147,6 +163,9 @@ class JobPipelineService:
         file_repo.clear_viewer_purpose(
             study_id, "viewer_overlay", exclude_file_id=job.source_file_id
         )
+        if file_record.kind == "nifti_raw":
+            # A downscaled copy may have replaced the upload in the viewer.
+            file_record.viewer_purpose = "viewer_volume"
         db.commit()
 
         steps = self._steps_from_names(list(job.steps or []), file_record)
@@ -204,25 +223,19 @@ class JobPipelineService:
         step_names: list[str],
         file_record: FileRecord,
     ) -> list[PipelineStep]:
-        """Rebuild a step chain from stored names (and file kind for DICOM)."""
-        steps: list[PipelineStep] = []
-        seen: set[str] = set()
+        """Rebuild a step chain from stored names.
 
-        if file_record.kind == "dicom_zip" and "dicom_to_nifti" not in step_names:
-            steps.append(DicomToNiftiStep())
-            seen.add("dicom_to_nifti")
-
-        for name in step_names:
-            if name in seen:
+        Preparation steps are added from the file kind rather than the names, so
+        studies stored before a preparation step existed get it too.
+        """
+        requested_steps: list[PipelineStep] = []
+        for name in dict.fromkeys(step_names):  # unique, in order
+            if name in _PREPARATION_STEP_NAMES:
                 continue
-            seen.add(name)
-            if name == "dicom_to_nifti":
-                steps.append(DicomToNiftiStep())
-            elif name in self._step_registry:
-                steps.append(self._step_registry[name]({}))
-            else:
+            if name not in self._step_registry:
                 raise ValidationError(f"unknown pipeline step: {name}")
-        return steps
+            requested_steps.append(self._step_registry[name]({}))
+        return _with_preparation_steps(file_record, requested_steps)
 
     def cancel(self, job_id: str) -> bool:
         """Cancel a running pipeline job; kill worker processes when safe.

@@ -4,7 +4,7 @@ import asyncio
 import logging
 from dataclasses import dataclass
 
-from backend.workers.steps.base import OutputArtifact, StepContext, StepResult
+from backend.workers.steps.base import StepContext, StepResult
 
 logger = logging.getLogger(__name__)
 
@@ -32,13 +32,8 @@ class PassthroughViewerStep:
         
         await asyncio.sleep(2)
 
+        # Nothing to publish: downscale_volume already made this volume viewable.
         return StepResult(
             next_input_path=ctx.current_input_path,
-            artifacts=[
-                OutputArtifact(
-                    path=ctx.current_input_path,
-                    kind="nifti_derived",
-                    purpose="viewer_volume",
-                )
-            ],
+            artifacts=[],
         )
