@@ -53,7 +53,7 @@ export const STUDY_MODES = {
   [SegmentationType.Automated]: {
     key: SegmentationType.Automated,
     label: "Automated Deep Learning",
-    hint: "Run inference via connected cluster",
+    hint: "Run the model on this computer",
     maskInput: MaskInput.None,
     pipelines: [{ name: PipelineStepName.SegmentNifti }],
   },
