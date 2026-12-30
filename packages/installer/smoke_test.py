@@ -34,7 +34,6 @@ from pathlib import Path
 from websockets.sync.client import connect
 
 HERE = Path(__file__).resolve().parent
-TEST_FILES = HERE.parent / "application" / "test_files"
 SCREENSHOT = HERE / "release" / f"smoke-test-{sys.platform}.png"
 
 STARTUP_TIMEOUT = 180
@@ -161,6 +160,25 @@ def run_pipeline(api: str, name: str, path: Path, kind: str, pipelines: list[dic
     return study["id"]
 
 
+def make_nifti(folder: Path) -> Path:
+    """A synthetic CBCT-like scan: soft tissue with an arch of bright, tooth-sized rods."""
+    import nibabel as nib
+    import numpy as np
+
+    shape, voxel_mm = (160, 160, 100), 0.5
+    x, y, z = np.meshgrid(*(np.arange(n) * voxel_mm for n in shape), indexing="ij")
+    rng = np.random.default_rng(0)
+    scan = np.full(shape, -1000, dtype=np.float32)
+    scan[(x - 40) ** 2 + (y - 40) ** 2 < 36**2] = 50
+    for angle in np.linspace(0.1 * np.pi, 0.9 * np.pi, 14):
+        cx, cy = 40 + 24 * np.cos(angle), 30 + 28 * np.sin(angle)
+        scan[((x - cx) ** 2 + (y - cy) ** 2 < 3**2) & (abs(z - 25) < 10)] = 2000
+    scan += rng.normal(0, 30, shape)
+    path = folder / "synthetic.nii.gz"
+    nib.save(nib.Nifti1Image(scan.astype(np.int16), np.diag([voxel_mm] * 3 + [1])), path)
+    return path
+
+
 def make_dicom_zip(folder: Path, slices: int = 8, size: int = 32) -> Path:
     """A tiny synthetic CT series (the repo's sample DICOM is a single slice)."""
     import zipfile
@@ -249,7 +267,7 @@ def main() -> int:
         print(f"UI rendered (title {title!r}); screenshot saved to {SCREENSHOT}")
 
         print("Running pipelines through the bundled backend:")
-        nifti = run_pipeline(api, "smoke: segmentation", TEST_FILES / "Iguana.nii.gz", "nifti_raw", [{"name": "segment_nifti"}])
+        nifti = run_pipeline(api, "smoke: segmentation", make_nifti(work), "nifti_raw", [{"name": "segment_nifti"}])
         check_files(api, nifti, "viewer_volume")
         check_files(api, nifti, "viewer_overlay")
         series = make_dicom_zip(work)
