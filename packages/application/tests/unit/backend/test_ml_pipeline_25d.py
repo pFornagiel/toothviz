@@ -102,7 +102,7 @@ def test_slice_context_5_channel_stacks_near_and_far_neighbours():
 
 def test_every_exported_model_has_its_pipeline_config():
     """The worker loads ``MODEL_PATH.with_suffix(".json")``; a missing one silently means no preprocessing."""
-    onnx_files = [p for p in MODELS_DIR.glob("*/exports/*.onnx") if p.parts[-3] != "legacy"]
+    onnx_files = list(MODELS_DIR.glob("*/exports/*.onnx"))
     assert onnx_files
     for onnx in onnx_files:
         assert onnx.with_suffix(".json").exists(), onnx

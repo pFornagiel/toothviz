@@ -28,7 +28,8 @@ REPO = HERE.parents[1]
 APPLICATION = REPO / "packages" / "application"
 BUILD = HERE / "build"
 RELEASE = HERE / "release"
-MODEL = REPO / "packages" / "models" / "lite_mobile_unet_5ch" / "exports" / "lite_mobile_unet_5ch.onnx"
+MODELS = REPO / "packages" / "models"
+MODEL = MODELS / "lite_mobile_unet_5ch" / "exports" / "lite_mobile_unet_5ch.onnx"
 
 
 def run(*cmd: str | Path, cwd: Path = REPO, env: dict | None = None) -> None:
@@ -77,6 +78,38 @@ def build_backend(uv: str) -> None:
     )
 
 
+def write_notices(uv: str) -> None:
+    """Complete the UI's THIRD_PARTY_NOTICES.txt, which the app links to and the installer copies.
+
+    The frontend build only knows its own npm packages. This adds the licenses of
+    ToothViz and its model, the Electron main process and the Python backend.
+    """
+    python_notices = BUILD / "python-notices.txt"
+    env = {**os.environ, "UV_PROJECT_ENVIRONMENT": str(BUILD / "venv")}
+    # With PyInstaller, as in build_backend: its loader and setuptools end up in the backend too.
+    run(
+        uv, "run", "--frozen", "--no-dev", "--with", PYINSTALLER,
+        "python", HERE / "python_notices.py", python_notices,
+        env=env,
+    )
+
+    ui_notices = APPLICATION / "frontend" / "dist" / "THIRD_PARTY_NOTICES.txt"
+    parts = [
+        ("TOOTHVIZ", REPO / "LICENSE"),
+        ("SEGMENTATION MODEL", MODELS / "LICENSE.md"),
+        ("THIRD-PARTY SOFTWARE: USER INTERFACE", ui_notices),
+        ("THIRD-PARTY SOFTWARE: DESKTOP SHELL", APPLICATION / "desktop" / "out" / "main" / "THIRD_PARTY_NOTICES.txt"),
+        ("THIRD-PARTY SOFTWARE: PROCESSING BACKEND", python_notices),
+    ]
+    electron = (
+        "THIRD-PARTY SOFTWARE: ELECTRON AND CHROMIUM\n\n"
+        "Their licenses are in LICENSE.electron.txt and LICENSES.chromium.html, in the\n"
+        "folder ToothViz is installed in (on macOS: ToothViz.app/Contents/Resources).\n"
+    )
+    text = [f"{title}\n\n{path.read_text(encoding='utf-8').strip()}\n" for title, path in parts]
+    ui_notices.write_text("\n\n".join([*text, electron]), encoding="utf-8")
+
+
 def package(npm: str, npx: str) -> None:
     """Wrap everything into the installer with this package's electron-builder."""
     shutil.rmtree(RELEASE, ignore_errors=True)
@@ -95,6 +128,7 @@ def main() -> None:
     check_model()
     build_electron(npm)
     build_backend(uv)
+    write_notices(uv)
     package(npm, npx)
     print(f"\nDone. Installers are in {RELEASE}:")
     for f in sorted(RELEASE.iterdir()):

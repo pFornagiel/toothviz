@@ -62,12 +62,30 @@
           "*.onnx.data",
           "*.json"
         ]
+      },
+      {
+        "from": "../../../packages/models/LICENSE.md",
+        "to": "models/LICENSE.md"
+      },
+      {
+        "from": "../../../LICENSE",
+        "to": "licenses/LICENSE.txt"
       }
     ],
     "mac": {
       "category": "public.app-category.medical",
       "target": [
         "dmg"
+      ],
+      "extraResources": [
+        {
+          "from": "node_modules/electron/dist/LICENSE",
+          "to": "licenses/LICENSE.electron.txt"
+        },
+        {
+          "from": "node_modules/electron/dist/LICENSES.chromium.html",
+          "to": "licenses/LICENSES.chromium.html"
+        }
       ]
     },
     "win": {

@@ -92,6 +92,18 @@ export function StartPage() {
             </span>
           </button>
         </div>
+
+        {/* The build writes this file (thirdPartyNotices.ts); the dev server doesn't have it. */}
+        {import.meta.env.PROD && (
+          <a
+            href="/THIRD_PARTY_NOTICES.txt"
+            target="_blank"
+            rel="noreferrer"
+            className="block text-center text-xs text-muted-foreground hover:text-primary hover:underline"
+          >
+            Licenses
+          </a>
+        )}
       </div>
 
       <OpenRawFileModal

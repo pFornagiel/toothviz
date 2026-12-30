@@ -35,7 +35,7 @@ tooth/
 | `uv.lock` | Locked dependency versions when using `uv` (optional reproducible installs). |
 | `notes/` | Research notes, thesis material, links, and internal meeting notes. Mostly project knowledge, not runtime code. |
 | `packages/application/` | Main proof-of-concept application: FastAPI backend, Vite/React frontend, runtime data, tests, and sample files. |
-| `packages/models/` | ML model assets, currently including `railnet_dental.onnx`. |
+| `packages/models/` | The two segmentation models (`lite_mobile_unet_5ch`, `mobilenetv3_unet_3ch`): architecture, weights and ONNX exports. Under their own license, see `packages/models/LICENSE.md`. |
 | `packages/prototyping/` | Earlier proof-of-concept experiments for file storage, ML worker execution, and database access. |
 
 ## 2. Python Project Configuration
@@ -76,7 +76,7 @@ packages/application/
 | `frontend/` | Vite + React UI for creating, browsing, uploading, and visualizing studies. |
 | `data/` | Runtime SQLite DB, CAS blobs, upload chunks, study file links, and temporary job workspaces. Created/used by the backend. |
 | `logs/` | Runtime logs if produced by local execution. |
-| `test_files/` | Sample files used manually or by tests, including NIfTI and DICOM samples. |
+| `test_files/` | A single-slice DICOM sample used by the tests. |
 | `tests/` | Unit and integration tests for backend, frontend-adjacent API behavior, and older PoCs. |
 
 ## 4. Backend Layout
@@ -166,7 +166,7 @@ On shutdown, `JobPipelineService.shutdown()` cancels in-flight jobs and shuts do
 | `DEFAULT_CHUNK_SIZE` | `16 * 1024 * 1024`, so uploads are chunked at 16 MB by default. |
 | `DATA_ROOT` | `packages/application/data`. |
 | `STORAGE_DB_URL` | SQLite database at `packages/application/data/cbct.db`. |
-| `MODEL_PATH` | `packages/models/railnet_dental.onnx`. |
+| `MODEL_PATH` | `packages/models/lite_mobile_unet_5ch/exports/lite_mobile_unet_5ch.onnx`, unless `TOOTH_MODEL` or `TOOTH_MODEL_PATH` is set. |
 | `ONNX_EXECUTION_PROVIDERS` | Tuple passed to ONNX Runtime (default `("CPUExecutionProvider",)`). |
 | `CAS_BLOB_HASH_LENGTH` | `2`, so CAS blobs are partitioned by the first two hash characters. |
 
