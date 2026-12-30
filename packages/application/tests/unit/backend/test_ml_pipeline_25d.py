@@ -8,6 +8,7 @@ from unittest.mock import MagicMock
 
 import nibabel as nib
 import numpy as np
+import pytest
 
 from backend.workers.subprocesses.ml_pipeline import run_pipeline
 from backend.workers.subprocesses.ml_pipeline.core import InferenceContext
@@ -72,6 +73,19 @@ def test_resample_to_voxel_size_skips_matching_scan():
     before = ctx.data
     ResampleToVoxelSize().forward(ctx, voxel_size=0.3)
     assert ctx.data is before
+
+
+@pytest.mark.parametrize("scan_voxel_size", [0.6, 0.4])
+def test_resample_to_voxel_size_does_not_invent_border_values(scan_voxel_size):
+    # float32, as NIfTI stores it: 0.6 becomes 0.60000002 and the output grid ends past the scan.
+    size = float(np.float32(scan_voxel_size))
+    air = np.full((10, 12, 14), -1000.0, dtype=np.float32)
+    ctx = _ctx_from_xyz(air, np.diag([size, size, size, 1.0]))
+
+    ResampleToVoxelSize().forward(ctx, voxel_size=0.3)
+
+    # A scan of nothing but air must stay air, up to the last slice of every axis.
+    np.testing.assert_allclose(ctx.data, -1000.0)
 
 
 def test_slice_context_stacks_neighbours_clamped_at_edges():

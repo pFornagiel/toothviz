@@ -192,7 +192,11 @@ class ResampleToVoxelSize(BaseTransform):
     def forward(self, ctx: InferenceContext, voxel_size: float, order: int = 1, **kwargs) -> None:
         if np.allclose(ctx.current_spacing, voxel_size, atol=1e-3):
             return
-        img = resample_to_output(_to_nifti(ctx), voxel_sizes=(voxel_size,) * 3, order=order)
+        # The output grid can end just past the last input voxel. nibabel would fill that
+        # border with 0, which in CBCT is soft tissue, not air (-1000); repeat the edge instead.
+        img = resample_to_output(
+            _to_nifti(ctx), voxel_sizes=(voxel_size,) * 3, order=order, mode="nearest"
+        )
         _from_nifti(ctx, img)
 
 
