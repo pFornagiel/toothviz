@@ -10,10 +10,11 @@ import nibabel as nib
 import numpy as np
 
 from backend.workers.subprocesses.ml_pipeline import run_pipeline
-from backend.workers.subprocesses.ml_pipeline.core import InferenceContext
+from backend.workers.subprocesses.ml_pipeline.core import InferenceContext, TransformRegistry
 from backend.workers.subprocesses.ml_pipeline.predictors import SlidingWindow2DPredictor
 from backend.workers.subprocesses.ml_pipeline.transforms import (
     DropLabelsAbove,
+    NormalizeCT,
     RemoveSmallLabels,
     Reorient,
     ResampleToInputGrid,
@@ -24,6 +25,9 @@ from backend.workers.subprocesses.ml_pipeline.transforms import (
 )
 
 MODELS_DIR = Path(__file__).resolve().parents[4] / "models"
+LITE_MOBILE_UNET_5CH_CONFIG = (
+    MODELS_DIR / "lite_mobile_unet_5ch" / "exports" / "lite_mobile_unet_5ch.json"
+)
 MOBILENETV3_UNET_3CH_CONFIG = (
     MODELS_DIR / "mobilenetv3_unet_3ch" / "exports" / "mobilenetv3_unet_3ch.json"
 )
@@ -117,6 +121,42 @@ def test_zscore_per_channel():
     for channel in ctx.data:
         assert abs(channel.mean()) < 1e-5
         assert abs(channel.std() - 1) < 1e-5
+
+
+def test_normalize_ct_without_clipping_only_shifts_and_scales():
+    data = np.array([-1000.0, 0.0, 9000.0], dtype=np.float32).reshape(3, 1, 1)
+    ctx = InferenceContext.from_nifti(data, np.ones(3))
+
+    NormalizeCT().forward(ctx, intensity_mean=-100, intensity_std=500)
+
+    assert ctx.data.dtype == np.float32
+    np.testing.assert_allclose(ctx.data.ravel(), [-1.8, 0.2, 18.2], rtol=1e-6)
+
+
+def test_normalize_ct_still_clips_when_asked():
+    data = np.array([-1000.0, 0.0, 9000.0], dtype=np.float32).reshape(3, 1, 1)
+    ctx = InferenceContext.from_nifti(data, np.ones(3))
+
+    NormalizeCT().forward(ctx, clip_min=-500, clip_max=3000, intensity_mean=0, intensity_std=1000)
+
+    np.testing.assert_allclose(ctx.data.ravel(), [-0.5, 0.0, 3.0], rtol=1e-6)
+
+
+def test_default_model_input_does_not_depend_on_air_around_the_patient():
+    """A wider field of view adds air; the same tissue must still look the same to the model."""
+    steps = json.loads(LITE_MOBILE_UNET_5CH_CONFIG.read_text())["preprocessing"]
+    tissue = np.random.default_rng(0).uniform(0, 2500, size=(16, 16, 8)).astype(np.float32)
+
+    def model_input(air_voxels: int) -> np.ndarray:
+        pad = (air_voxels, air_voxels)
+        scan = np.pad(tissue, (pad, pad, (0, 0)), constant_values=-1000)
+        ctx = _ctx_from_xyz(scan, np.diag([0.3, -0.3, -0.3, 1.0]))
+        for step in steps:
+            params = {k: v for k, v in step.items() if k != "name"}
+            TransformRegistry.get(step["name"])().forward(ctx, **params)
+        return ctx.data[:, :, 184:200, 184:200]  # the tissue, in the middle of the 384x384 slice
+
+    np.testing.assert_allclose(model_input(air_voxels=4), model_input(air_voxels=100), rtol=1e-5)
 
 
 def test_label_cleanup_drops_helper_classes_and_small_teeth():
