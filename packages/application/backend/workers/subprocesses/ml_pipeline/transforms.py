@@ -45,10 +45,17 @@ class CropToNonZero(BaseTransform):
 
 @TransformRegistry.register("NormalizeCT")
 class NormalizeCT(BaseTransform):
-    def forward(self, ctx: InferenceContext, clip_min: float, clip_max: float, 
+    """Scale every scan with the same constants, taken from the model's training data.
+
+    Unlike ZScorePerChannel the result does not depend on how much air is in the field of view.
+    Leave out ``clip_min`` / ``clip_max`` for models trained without clipping.
+    """
+    def forward(self, ctx: InferenceContext, clip_min: float | None = None, clip_max: float | None = None,
                 z_score: bool = True, intensity_mean: float = 0.0, intensity_std: float = 1.0, **kwargs) -> None:
-        data = np.clip(ctx.data, clip_min, clip_max)
-        
+        data = ctx.data
+        if clip_min is not None or clip_max is not None:
+            data = np.clip(data, clip_min, clip_max)
+
         if z_score:
             data = (data - intensity_mean) / (intensity_std + 1e-8)
         else:
