@@ -213,11 +213,22 @@ packages/
 │   ├── frontend/      React application and NiiVue integration
 │   └── tests/         Backend unit and integration tests
 ├── installer/         Self-contained installers for Windows, macOS and Linux
-├── models/            Git LFS-managed test ONNX model assets
+├── models/            Git LFS-managed test ONNX model assets (separate license)
 └── prototyping/       Earlier experiments and proofs of concept
 
 notes/                 Research notes and thesis resources
 ```
+
+## License
+
+- **Code:** [MIT](LICENSE).
+- **Model weights:** [CC BY-NC-SA 4.0](packages/models/LICENSE.md), so
+  non-commercial use only. They were trained on ToothFairy3, which has the same
+  license. The MIT license does not cover them.
+- **Third-party software:** [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) covers
+  the third-party code in this repository. Every build also generates a
+  `THIRD_PARTY_NOTICES.txt` with the licenses of all the packages it bundles. The
+  app links to it from the start page.
 
 ## Disclaimer
 

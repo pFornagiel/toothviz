@@ -3,9 +3,10 @@ import { defineConfig } from "vite";
 import path from "path";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
+import { thirdPartyNotices } from "./thirdPartyNotices";
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), thirdPartyNotices()],
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),

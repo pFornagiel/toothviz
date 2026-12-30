@@ -28,7 +28,9 @@ It runs these steps:
 1. `npm ci` and `npm run build` in `application/frontend` and `application/desktop`
 2. PyInstaller freezes `backend_entry.py` into `build/toothviz-backend/`, from a
    venv that holds only the runtime dependencies
-3. electron-builder (pinned in this package) packages it all using
+3. `python_notices.py` collects the licenses of the bundled Python packages, and
+   `build.py` adds them to `THIRD_PARTY_NOTICES.txt` (see [Licenses](#licenses))
+4. electron-builder (pinned in this package) packages it all using
    `electron-builder.config.cjs`
 
 ### All platforms at once (GitHub Actions)
@@ -63,6 +65,8 @@ packages/installer/
 ├── backend_entry.py            PyInstaller entry: starts uvicorn with backend.app
 ├── electron-builder.config.cjs packaging config (replaces the "build" section of desktop/package.json)
 ├── smoke_test.py               end-to-end check of a built app
+├── python_notices.py           licenses of the bundled Python packages
+├── licenses/                   license texts missing from Python packages
 ├── assets/entitlements.mac.plist
 └── package.json                pins electron-builder
 ```
@@ -73,7 +77,8 @@ Inside the installed app (`resources/`):
 app.asar                     Electron main + preload (unchanged desktop code)
 application/frontend/dist/   React UI, served by the backend
 backend/toothviz-backend     frozen FastAPI backend + its worker processes
-models/                      lite_mobile_unet_5ch ONNX model
+models/                      lite_mobile_unet_5ch ONNX model and its license
+licenses/                    ToothViz license and THIRD_PARTY_NOTICES.txt
 ```
 
 When a packaged app has `resources/backend/toothviz-backend`, Electron starts
@@ -92,6 +97,18 @@ kept when the app is uninstalled or updated:
 
 If the app fails to start, the error dialog shows where the logs are
 (`logs/app.log` in that folder).
+
+## Licenses
+
+`THIRD_PARTY_NOTICES.txt` is generated on every build, so it matches what that
+installer contains. The Vite plugin in `application/frontend/thirdPartyNotices.ts`
+collects the npm packages in the UI and in the Electron main process, and
+`python_notices.py` collects Python and its packages. The start page links to
+the file.
+
+The build fails if a package ships no license file. Add the text from its
+repository as `<package>.txt` to `application/frontend/licenses/` (npm, with `/`
+written as `__`) or `installer/licenses/` (Python).
 
 ## Notes for users
 

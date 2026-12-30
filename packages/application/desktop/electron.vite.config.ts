@@ -2,6 +2,7 @@ import { defineConfig, externalizeDepsPlugin } from "electron-vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import path from "path";
+import { thirdPartyNotices } from "../frontend/thirdPartyNotices";
 
 const frontendRoot = path.resolve(__dirname, "../frontend");
 // Dev proxy fallback only. Electron uses window.desktop.backendBaseUrl (free port).
@@ -9,7 +10,7 @@ const backendPort = process.env.TOOTH_BACKEND_PORT ?? "17890";
 
 export default defineConfig({
   main: {
-    plugins: [externalizeDepsPlugin()],
+    plugins: [externalizeDepsPlugin(), thirdPartyNotices()],
     build: {
       rollupOptions: {
         input: path.resolve(__dirname, "electron/main/index.ts"),
@@ -33,7 +34,7 @@ export default defineConfig({
   },
   renderer: {
     root: frontendRoot,
-    plugins: [react(), tailwindcss()],
+    plugins: [react(), tailwindcss(), thirdPartyNotices()],
     resolve: {
       alias: {
         "@": path.resolve(frontendRoot, "src"),

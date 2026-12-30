@@ -39,6 +39,12 @@ module.exports = {
       to: "models",
       filter: ["*.onnx", "*.onnx.data", "*.json"],
     },
+    { from: path.join(repo, "packages/models/LICENSE.md"), to: "models/LICENSE.md" },
+    { from: path.join(repo, "LICENSE"), to: "licenses/LICENSE.txt" },
+    {
+      from: path.join(application, "frontend/dist/THIRD_PARTY_NOTICES.txt"),
+      to: "licenses/THIRD_PARTY_NOTICES.txt",
+    },
   ],
 
   win: {
